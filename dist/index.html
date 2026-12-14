@@ -712,7 +712,7 @@
     async function persistSampleToIndexedDB(sample) {
       if (!idbHandle) return;
       try {
-        const wavBytes = sample.buffer ? encodeWavBytes(sample.buffer) : null;
+        const wavBytes = sample.sourceBytes || (sample.buffer ? encodeWavBytes(sample.buffer, 24) : null);
         const tx = idbHandle.transaction('samples', 'readwrite');
         tx.objectStore('samples').put({
           id: sample.id,
@@ -1098,22 +1098,18 @@
       return state.audioCtx;
     }
 
-    /**
-     * Encodes an AudioBuffer into raw 16-bit PCM .WAV Uint8Array bytes
-     */
-    function encodeWavBytes(audioBuffer) {
+    // PCM WAV with every channel of the buffer, 16- or 24-bit.
+    function encodeWavBytes(audioBuffer, bitDepth = 24) {
       const sampleRate = audioBuffer.sampleRate;
-      const format = 1; // PCM
-      const bitDepth = 16;
-      const samples = audioBuffer.getChannelData(0);
-      const dataLength = samples.length * (bitDepth / 8);
+      const channels = Math.max(1, audioBuffer.numberOfChannels || 1);
+      const bytesPerSample = bitDepth === 16 ? 2 : 3;
+      const frames = audioBuffer.length;
+      const blockAlign = channels * bytesPerSample;
+      const dataLength = frames * blockAlign;
       const buffer = new ArrayBuffer(44 + dataLength);
       const view = new DataView(buffer);
-
       const writeString = (offset, string) => {
-        for (let i = 0; i < string.length; i++) {
-          view.setUint8(offset + i, string.charCodeAt(i));
-        }
+        for (let i = 0; i < string.length; i++) view.setUint8(offset + i, string.charCodeAt(i));
       };
 
       writeString(0, 'RIFF');
@@ -1121,21 +1117,32 @@
       writeString(8, 'WAVE');
       writeString(12, 'fmt ');
       view.setUint32(16, 16, true);
-      view.setUint16(20, format, true);
-      view.setUint16(22, 1, true);
+      view.setUint16(20, 1, true);               // PCM
+      view.setUint16(22, channels, true);
       view.setUint32(24, sampleRate, true);
-      view.setUint32(28, sampleRate * 2, true);
-      view.setUint16(32, 2, true);
-      view.setUint16(34, bitDepth, true);
+      view.setUint32(28, sampleRate * blockAlign, true);
+      view.setUint16(32, blockAlign, true);
+      view.setUint16(34, bytesPerSample * 8, true);
       writeString(36, 'data');
       view.setUint32(40, dataLength, true);
 
+      const data = [];
+      for (let c = 0; c < channels; c++) data.push(audioBuffer.getChannelData(c));
       let offset = 44;
-      for (let i = 0; i < samples.length; i++, offset += 2) {
-        const s = Math.max(-1, Math.min(1, samples[i]));
-        view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+      for (let i = 0; i < frames; i++) {
+        for (let c = 0; c < channels; c++) {
+          const s = Math.max(-1, Math.min(1, data[c][i]));
+          if (bytesPerSample === 2) {
+            view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+          } else {
+            const v = Math.round(s < 0 ? s * 0x800000 : s * 0x7FFFFF);
+            view.setUint8(offset, v & 0xFF);
+            view.setUint8(offset + 1, (v >> 8) & 0xFF);
+            view.setUint8(offset + 2, (v >> 16) & 0xFF);
+          }
+          offset += bytesPerSample;
+        }
       }
-
       return new Uint8Array(buffer);
     }
 
@@ -1155,9 +1162,11 @@
       if (pitch === 0 && Math.abs(rate - 1.0) < 0.001) {
         return sample.buffer;
       }
+      // Render at the file's own sample rate (the browser decodes to its own rate).
+      const outRate = sample.sourceRate || sample.buffer.sampleRate;
       const effectiveRate = Math.max(0.15, rate * Math.pow(2, pitch / 12));
-      const newLength = Math.max(128, Math.ceil(sample.buffer.length / effectiveRate));
-      const offline = new OfflineAudioContext(1, newLength, sample.buffer.sampleRate);
+      const newLength = Math.max(128, Math.ceil(sample.buffer.duration * outRate / effectiveRate));
+      const offline = new OfflineAudioContext(Math.max(1, sample.buffer.numberOfChannels), newLength, outRate);
       const src = offline.createBufferSource();
       src.buffer = sample.buffer;
       src.playbackRate.value = rate;
@@ -1432,6 +1441,8 @@
             }
             state.samples.push({
               ...row,
+              sourceBytes: row.wavBytes && isWavBytes(row.wavBytes) ? row.wavBytes : undefined,
+              sourceRate: row.wavBytes ? wavSampleRate(row.wavBytes) : undefined,
               buffer,
               peaks: row.peaks || extractWaveformPeaks(buffer, 100)
             });
@@ -1506,12 +1517,21 @@
       return `/${sample.category}/`;
     }
 
-    function getExportFilePath(sample, rule) {
+    // The organized place of one exported file: folder names, then the file name. Every part is
+    // safe on Windows and macOS.
+    function exportPathParts(sample, rule, fileName = sample.name) {
       const bpmRange = `${Math.floor(sample.bpm / 10) * 10}-${Math.floor(sample.bpm / 10) * 10 + 9}BPM`;
-      if (rule === 'Category/Key/Sample.wav') return `${sample.category}/${sample.key.replace(' ', '')}/${sample.name}`;
-      if (rule === 'BPM_Range/Category/Sample.wav') return `${bpmRange}/${sample.category}/${sample.name}`;
-      if (rule === 'Key/Category_BPM/Sample.wav') return `${sample.key.replace(' ', '')}/${sample.category}_${sample.bpm}/${sample.name}`;
-      return `WavieFresh_Pack/${sample.name}`;
+      const key = String(sample.key || '').replace(/\s+/g, '');
+      let dirs;
+      if (rule === 'Category/Key/Sample.wav') dirs = [sample.category, key];
+      else if (rule === 'BPM_Range/Category/Sample.wav') dirs = [bpmRange, sample.category];
+      else if (rule === 'Key/Category_BPM/Sample.wav') dirs = [key, `${sample.category}_${sample.bpm}`];
+      else dirs = ['WavieFresh_Pack'];
+      return [...dirs.map(safeName), safeName(withWavExt(fileName))];
+    }
+
+    function getExportFilePath(sample, rule) {
+      return exportPathParts(sample, rule).join('/');
     }
 
     // ==================== 7. FILTERING & UI RENDERING ====================
@@ -1798,7 +1818,7 @@
             <div class="text-[10px] text-slate-500 truncate">${log.rule}</div>
           </div>
           <div class="text-right shrink-0">
-            <span class="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">${log.status}</span>
+            <span class="text-[9px] px-1.5 py-0.5 rounded border ${log.status === 'FAILED' ? 'bg-rose-500/15 text-rose-300 border-rose-500/30' : log.status === 'PARTIAL' ? 'bg-amber-500/15 text-amber-300 border-amber-500/30' : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'}">${log.status}</span>
             <div class="text-[9px] text-slate-500 mt-0.5">${log.time}</div>
           </div>
         </div>
@@ -1817,6 +1837,171 @@
       setTimeout(() => URL.revokeObjectURL(url), 4000);
     }
 
+    // ==================== EXPORT ====================
+    // Untouched samples export as their original file, byte for byte. Pitched or stretched ones
+    // export as a 24-bit WAV with every channel. Nothing is reported as exported unless it was.
+    const CLOUD_SERVICES = ['Dropbox', 'iCloud Drive', 'Google Drive'];
+
+    function safeName(part) {
+      const cleaned = String(part ?? '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/[. ]+$/g, '').trim();
+      return cleaned || 'Untitled';
+    }
+
+    function withWavExt(name) {
+      return /\.wav$/i.test(name) ? name : `${String(name).replace(/\.(aif|aiff|mp3|ogg|flac)$/i, '')}.wav`;
+    }
+
+    function isUnmodified() {
+      return state.pitchSemitones === 0 && Math.abs(state.playbackRate - 1.0) < 0.001;
+    }
+
+    function isDiskPath(p) {
+      return typeof p === 'string' && (p.startsWith('/') || /^[A-Za-z]:[\\/]/.test(p) || p.startsWith('\\\\'));
+    }
+
+    function isWavBytes(bytes) {
+      if (!bytes || bytes.length < 12) return false;
+      const tag = (o) => String.fromCharCode(bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]);
+      return tag(0) === 'RIFF' && tag(8) === 'WAVE';
+    }
+
+    // The sample rate in a WAV file's "fmt " chunk, or undefined.
+    function wavSampleRate(bytes) {
+      if (!isWavBytes(bytes)) return undefined;
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      for (let pos = 12; pos + 8 <= bytes.length;) {
+        const id = String.fromCharCode(bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]);
+        const size = view.getUint32(pos + 4, true);
+        if (id === 'fmt ' && pos + 16 <= bytes.length) return view.getUint32(pos + 12, true) || undefined;
+        pos += 8 + size + (size % 2);
+      }
+      return undefined;
+    }
+
+    function fileNameOf(path) {
+      return String(path).split(/[\\/]/).pop();
+    }
+
+    function processedName(sample) {
+      const stem = withWavExt(sample.name).replace(/\.wav$/i, '');
+      return `${stem}_${state.pitchSemitones}st_${state.playbackRate.toFixed(2)}x.wav`;
+    }
+
+    // The sample's own file, when it can be reached.
+    async function originalBytes(sample) {
+      if (sample.sourceBytes) return sample.sourceBytes;
+      if (IS_TAURI && window.__TAURI__?.fs && isDiskPath(sample.filePath)) {
+        return await window.__TAURI__.fs.readFile(sample.filePath);
+      }
+      return null;
+    }
+
+    async function ensureBuffer(sample) {
+      if (sample.buffer && sample.sourceRate) return sample.buffer;
+      const raw = await originalBytes(sample).catch(() => null);
+      if (raw && !sample.sourceRate) sample.sourceRate = wavSampleRate(raw);
+      if (sample.buffer) return sample.buffer;
+      if (!raw) return null;
+      const ab = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
+      sample.buffer = await getAudioContext().decodeAudioData(ab);
+      return sample.buffer;
+    }
+
+    // What an export writes for one sample: { bytes, name }.
+    async function exportPayload(sample) {
+      if (isUnmodified()) {
+        const raw = await originalBytes(sample).catch(() => null);
+        if (raw && isWavBytes(raw)) return { bytes: new Uint8Array(raw), name: withWavExt(sample.name) };
+      }
+      const buf = await ensureBuffer(sample).catch(() => null);
+      if (!buf) throw new Error(`the audio of ${sample.name} couldn't be read`);
+      const rendered = isUnmodified() ? buf : await renderProcessedBuffer(sample);
+      return { bytes: encodeWavBytes(rendered, 24), name: isUnmodified() ? withWavExt(sample.name) : processedName(sample) };
+    }
+
+    function joinPath(root, ...parts) {
+      const sep = root.includes('\\') && !root.includes('/') ? '\\' : '/';
+      return [root.replace(/[\\/]+$/, ''), ...parts].join(sep);
+    }
+
+    // A path in dir that nothing in this export or already on disk uses: "Name.wav", then "Name (2).wav"...
+    async function uniqueTarget(dir, fileName, taken) {
+      const stem = fileName.replace(/\.wav$/i, '');
+      for (let n = 1; ; n++) {
+        const candidate = joinPath(dir, n === 1 ? fileName : `${stem} (${n}).wav`);
+        const key = candidate.toLowerCase();
+        if (taken.has(key)) continue;
+        if (IS_TAURI && window.__TAURI__?.fs?.exists && await window.__TAURI__.fs.exists(candidate).catch(() => false)) continue;
+        taken.add(key);
+        return candidate;
+      }
+    }
+
+    // Where a desktop export goes: a chosen folder, or "<service folder>/Wavie Fresh". null = cancelled.
+    async function exportRoot(destination) {
+      if (!CLOUD_SERVICES.includes(destination)) {
+        return await window.__TAURI__.dialog.open({ directory: true, multiple: false, title: 'Choose a folder for the WAV pack' });
+      }
+      const folder = await window.__TAURI__.core.invoke('cloud_folder', { service: destination }).catch(() => null);
+      if (!folder) {
+        const err = new Error(`${destination} isn't set up on this computer. Install it and sign in, or export to Local Storage.`);
+        err.userFacing = true;
+        throw err;
+      }
+      return joinPath(folder, 'Wavie Fresh');
+    }
+
+    // A zip (stored, not compressed: WAVs barely compress) of { path, bytes } entries.
+    function makeZip(entries) {
+      const crcTable = makeZip.table || (makeZip.table = Array.from({ length: 256 }, (_, n) => {
+        let c = n;
+        for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+        return c >>> 0;
+      }));
+      const crc32 = (bytes) => {
+        let c = 0xFFFFFFFF;
+        for (let i = 0; i < bytes.length; i++) c = crcTable[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+        return (c ^ 0xFFFFFFFF) >>> 0;
+      };
+      const enc = new TextEncoder();
+      const chunks = [];
+      const central = [];
+      let offset = 0;
+      for (const { path, bytes } of entries) {
+        const name = enc.encode(path);
+        const crc = crc32(bytes);
+        const local = new DataView(new ArrayBuffer(30));
+        local.setUint32(0, 0x04034b50, true);
+        local.setUint16(4, 20, true);
+        local.setUint16(6, 0x0800, true);  // UTF-8 names
+        local.setUint32(14, crc, true);
+        local.setUint32(18, bytes.length, true);
+        local.setUint32(22, bytes.length, true);
+        local.setUint16(26, name.length, true);
+        chunks.push(new Uint8Array(local.buffer), name, bytes);
+        const dir = new DataView(new ArrayBuffer(46));
+        dir.setUint32(0, 0x02014b50, true);
+        dir.setUint16(4, 20, true);
+        dir.setUint16(6, 20, true);
+        dir.setUint16(8, 0x0800, true);
+        dir.setUint32(16, crc, true);
+        dir.setUint32(20, bytes.length, true);
+        dir.setUint32(24, bytes.length, true);
+        dir.setUint16(28, name.length, true);
+        dir.setUint32(42, offset, true);
+        central.push(new Uint8Array(dir.buffer), name);
+        offset += 30 + name.length + bytes.length;
+      }
+      const centralSize = central.reduce((n, c) => n + c.length, 0);
+      const end = new DataView(new ArrayBuffer(22));
+      end.setUint32(0, 0x06054b50, true);
+      end.setUint16(8, entries.length, true);
+      end.setUint16(10, entries.length, true);
+      end.setUint32(12, centralSize, true);
+      end.setUint32(16, offset, true);
+      return new Blob([...chunks, ...central, new Uint8Array(end.buffer)], { type: 'application/zip' });
+    }
+
     async function executeBatchExport(destination) {
       const selectedArray = state.samples.filter(s => state.selectedIds.has(s.id));
       if (selectedArray.length === 0) {
@@ -1829,87 +2014,82 @@
       const progressBar = document.getElementById('syncProgressBar');
       const statusText = document.getElementById('syncStatusText');
       const percentText = document.getElementById('syncPercentText');
+      const desktop = IS_TAURI && window.__TAURI__?.fs && window.__TAURI__?.dialog && window.__TAURI__?.core;
 
-      // In Tauri Desktop mode, prompt for target root directory when exporting to Local Storage
-      let tauriTargetDir = null;
-      if (destination === 'Local Storage' && IS_TAURI && window.__TAURI__?.dialog && window.__TAURI__?.fs) {
+      let root = null;
+      if (desktop) {
         try {
-          tauriTargetDir = await window.__TAURI__.dialog.open({
-            directory: true,
-            multiple: false,
-            title: 'Choose Destination Folder for Organized WAV Pack'
-          });
-          if (!tauriTargetDir) return; // User cancelled folder picker
+          root = await exportRoot(destination);
         } catch (err) {
-          console.warn('Tauri directory dialog error:', err);
+          showToast(err.userFacing ? err.message : `Couldn't open the folder: ${err?.message || err}`, 'rose');
+          return;
         }
+        if (!root) return;  // the folder picker was cancelled
       }
 
+      const failures = [];
+      const taken = new Set();
+      const zipEntries = [];
+      let done = 0;
       progressBox.classList.remove('hidden');
-
-      for (let i = 0; i < selectedArray.length; i++) {
-        const sample = selectedArray[i];
-        const pct = Math.round(((i + 1) / selectedArray.length) * 100);
-        const targetPath = getExportFilePath(sample, rule);
-
-        statusText.innerHTML = `<i data-lucide="refresh-cw" class="w-3 h-3 animate-spin"></i> ${destination}: ${targetPath}`;
-        percentText.textContent = `${pct}%`;
-        progressBar.style.width = `${pct}%`;
-        refreshIcons();
-
-        // Ensure buffer is decoded if loaded lazily from SQLite
-        if (!sample.buffer && sample.filePath && IS_TAURI && window.__TAURI__?.fs) {
+      try {
+        for (let i = 0; i < selectedArray.length; i++) {
+          const sample = selectedArray[i];
+          const pct = Math.round(((i + 1) / selectedArray.length) * 100);
+          statusText.innerHTML = `<i data-lucide="refresh-cw" class="w-3 h-3 animate-spin"></i> ${destination}: ${sample.name}`;
+          percentText.textContent = `${pct}%`;
+          progressBar.style.width = `${pct}%`;
+          refreshIcons();
           try {
-            const raw = await window.__TAURI__.fs.readFile(sample.filePath);
-            const ab = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
-            sample.buffer = await getAudioContext().decodeAudioData(ab);
-          } catch (e) {}
-        }
-
-        if (destination === 'Local Storage' && sample.buffer) {
-          const processedBuf = await renderProcessedBuffer(sample);
-          const wavBytes = encodeWavBytes(processedBuf);
-
-          if (tauriTargetDir && window.__TAURI__?.fs) {
-            // Native Tauri FS write: create organized subdirectories and write .wav file
-            const sep = tauriTargetDir.includes('\\') ? '\\' : '/';
-            const parts = targetPath.split('/');
+            const { bytes, name } = await exportPayload(sample);
+            const parts = exportPathParts(sample, rule, name);
             const fileName = parts.pop();
-            const subDir = [tauriTargetDir, ...parts].join(sep);
-            await window.__TAURI__.fs.mkdir(subDir, { recursive: true });
-            await window.__TAURI__.fs.writeFile(`${subDir}${sep}${fileName}`, wavBytes);
-          } else if (i < 6) {
-            // Browser download fallback
-            const wavBlob = new Blob([wavBytes], { type: 'audio/wav' });
-            const organizedFilename = targetPath.replace(/\//g, '__');
-            triggerBrowserDownload(wavBlob, organizedFilename);
+            if (desktop) {
+              const dir = joinPath(root, ...parts);
+              await window.__TAURI__.fs.mkdir(dir, { recursive: true });
+              await window.__TAURI__.fs.writeFile(await uniqueTarget(dir, fileName, taken), bytes);
+            } else {
+              const zipDir = parts.join('/');
+              let zipPath = `${zipDir}/${fileName}`;
+              for (let n = 2; taken.has(zipPath.toLowerCase()); n++) zipPath = `${zipDir}/${fileName.replace(/\.wav$/i, '')} (${n}).wav`;
+              taken.add(zipPath.toLowerCase());
+              zipEntries.push({ path: zipPath, bytes });
+            }
+            done++;
+          } catch (err) {
+            failures.push(`${sample.name}: ${err?.message || err}`);
           }
+          await new Promise(r => setTimeout(r, 0));  // let the progress bar draw
         }
-
-        await new Promise(r => setTimeout(r, Math.min(220, 650 / selectedArray.length)));
+        if (!desktop && zipEntries.length) {
+          const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
+          triggerBrowserDownload(makeZip(zipEntries), `WavieFresh_Pack_${stamp}.zip`);
+        }
+      } finally {
+        setTimeout(() => {
+          progressBox.classList.add('hidden');
+          progressBar.style.width = '0%';
+        }, 900);
       }
 
-      const now = new Date();
-      const timeStr = now.toTimeString().split(' ')[0];
-      const finalStatus = destination === 'Local Storage' ? 'EXPORTED' : 'SYNCED';
-
+      const status = failures.length === 0 ? 'EXPORTED' : done > 0 ? 'PARTIAL' : 'FAILED';
       state.exportLogs.unshift({
         id: Date.now(),
-        time: timeStr,
+        time: new Date().toTimeString().split(' ')[0],
         dest: destination,
         rule,
-        count: selectedArray.length,
-        status: finalStatus
+        count: done,
+        status
       });
-
-      await persistSyncLogToSqlite(destination, selectedArray.length, rule, finalStatus);
+      await persistSyncLogToSqlite(destination, done, rule, status);
       renderHistoryLog();
-      showToast(`Exported ${selectedArray.length} WAVs to ${destination} (${rule})`, 'emerald');
 
-      setTimeout(() => {
-        progressBox.classList.add('hidden');
-        progressBar.style.width = '0%';
-      }, 1600);
+      const where = desktop ? root : 'a zip download';
+      const plural = (n) => `${n} WAV${n === 1 ? '' : 's'}`;
+      if (status === 'EXPORTED') showToast(`Exported ${plural(done)} to ${where}`, 'emerald');
+      else if (status === 'PARTIAL') showToast(`Exported ${done} of ${selectedArray.length} WAVs to ${where}. ${failures.length} failed: ${failures[0]}`, 'amber');
+      else showToast(`Export failed: ${failures[0]}`, 'rose');
+      if (failures.length) console.warn('Export failures:', failures);
     }
 
     // ==================== 11. INTERACTIVE 2D SIMILARITY MAP CANVAS ====================
@@ -2423,6 +2603,8 @@
             buffer: audioBuf,
             peaks,
             sha256,
+            sourceBytes: new Uint8Array(arrayBuf),  // the file itself, for lossless export
+            sourceRate: wavSampleRate(new Uint8Array(arrayBuf)),
             isUserUploaded: true
           };
 
@@ -2646,20 +2828,13 @@
 
       try {
         let dragFilePath = active.filePath;
-        const isUnmodified = state.pitchSemitones === 0 && Math.abs(state.playbackRate - 1.0) < 0.001;
-        const isRealDiskFile = dragFilePath && !dragFilePath.startsWith('virtual://') && !dragFilePath.startsWith('browser://');
-
-        if (!isRealDiskFile || !isUnmodified) {
-          const processedBuf = await renderProcessedBuffer(active);
-          if (!processedBuf) return;
-          const wavBytes = encodeWavBytes(processedBuf);
-          const suffix = isUnmodified ? '' : `_${state.pitchSemitones}st_${state.playbackRate.toFixed(2)}x`;
-          const stagedFilename = active.name.replace(/\.wav$/i, '') + `${suffix}.wav`;
-
-          dragFilePath = await window.__TAURI__.core.invoke('stage_temp_wav', {
-            filename: stagedFilename,
-            wavBytes: Array.from(wavBytes)
-          });
+        if (!isDiskPath(dragFilePath) || !isUnmodified()) {
+          const { bytes, name } = await exportPayload(active);
+          const T = window.__TAURI__;
+          const dir = await T.path.join(await T.path.tempDir(), 'WavieFresh');
+          await T.fs.mkdir(dir, { recursive: true });
+          dragFilePath = await T.path.join(dir, safeName(name));
+          await T.fs.writeFile(dragFilePath, bytes);
         }
 
         await window.__TAURI__.drag.startDrag({
@@ -2684,15 +2859,25 @@
     document.getElementById('downloadSingleWavBtn').addEventListener('click', async () => {
       const active = state.samples.find(s => s.id === state.activeSampleId);
       if (!active) return;
-      const processedBuf = await renderProcessedBuffer(active);
-      if (!processedBuf) return;
-      const wavBlob = audioBufferToWavBlob(processedBuf);
-      const isUnmodified = state.pitchSemitones === 0 && Math.abs(state.playbackRate - 1.0) < 0.001;
-      const outName = isUnmodified
-        ? active.name
-        : active.name.replace(/\.wav$/i, '') + `_${state.pitchSemitones}st_${state.playbackRate.toFixed(2)}x.wav`;
-      triggerBrowserDownload(wavBlob, outName);
-      showToast(`Exported ${outName}`, 'emerald');
+      try {
+        const { bytes, name } = await exportPayload(active);
+        if (IS_TAURI && window.__TAURI__?.dialog?.save && window.__TAURI__?.fs) {
+          const target = await window.__TAURI__.dialog.save({
+            title: 'Export WAV',
+            defaultPath: name,
+            filters: [{ name: 'WAV audio', extensions: ['wav'] }]
+          });
+          if (!target) return;  // cancelled
+          await window.__TAURI__.fs.writeFile(target, bytes);
+          showToast(`Saved ${fileNameOf(target)}`, 'emerald');
+        } else {
+          triggerBrowserDownload(new Blob([bytes], { type: 'audio/wav' }), name);
+          showToast(`Exported ${name}`, 'emerald');
+        }
+      } catch (err) {
+        console.error('Export WAV failed:', err);
+        showToast(`Couldn't export ${active.name}: ${err?.message || err}`, 'rose');
+      }
     });
 
     // Reset SQLite / Demo Database Button

@@ -3,3 +3,5 @@ src-tauri/target/
 src-tauri/gen/
 .DS_Store
 build/tailwind.input.css
+__pycache__/
+.pytest_cache/

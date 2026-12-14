@@ -1,21 +1,27 @@
-use std::path::PathBuf;
+mod audio_dsp;
+mod cloud;
 
-/// Writes a processed (pitched / time-stretched) WAV to a temp folder so it can be
-/// dragged into a DAW or exported. Returns the absolute path of the staged file.
+/// Scans a folder and its subfolders for WAV files and analyses each one (category, key, BPM,
+/// length and its place on the map). Runs off the main thread so the window stays responsive.
 #[tauri::command]
-fn stage_temp_wav(filename: String, wav_bytes: Vec<u8>) -> Result<String, String> {
-    let safe_name: String = PathBuf::from(&filename)
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .filter(|n| !n.is_empty())
-        .unwrap_or_else(|| "wavie_fresh_sample.wav".to_string());
+async fn analyze_audio_folder(folder_path: String) -> Result<Vec<audio_dsp::AnalyzedSample>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut found = Vec::new();
+        audio_dsp::scan_directory_recursive(std::path::Path::new(&folder_path), &mut found);
+        found
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
 
-    let dir = std::env::temp_dir().join("WavieFresh");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-
-    let path = dir.join(safe_name);
-    std::fs::write(&path, wav_bytes).map_err(|e| e.to_string())?;
-    Ok(path.to_string_lossy().into_owned())
+/// The local folder that "Dropbox", "iCloud Drive" or "Google Drive" keeps in sync, or None when
+/// that app isn't set up on this computer. Exports written there are uploaded by the app itself.
+#[tauri::command]
+fn cloud_folder(service: String) -> Option<String> {
+    if cfg!(mobile) {
+        return None;
+    }
+    cloud::cloud_folder(&service, &cloud::Places::from_env()).map(|p| p.to_string_lossy().into_owned())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -26,7 +32,7 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_sql::Builder::default().build())
-        .invoke_handler(tauri::generate_handler![stage_temp_wav])
+        .invoke_handler(tauri::generate_handler![analyze_audio_folder, cloud_folder])
         .run(tauri::generate_context!())
         .expect("error while running Wavie Fresh");
 }
