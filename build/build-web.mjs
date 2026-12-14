@@ -53,9 +53,11 @@ window.lucide = { icons, createIcons: (opts = {}) => createIcons({ icons, ...opt
 });
 
 // ---------- 3. Fonts ----------
+// Barlow for the interface, Barlow Condensed for the silkscreen labels, Doto for the dot-matrix LCD.
 const fonts = [
-  { family: 'Inter', pkg: '@fontsource-variable/inter', file: 'inter' },
-  { family: 'JetBrains Mono', pkg: '@fontsource-variable/jetbrains-mono', file: 'jetbrains-mono' },
+  { family: 'Barlow', pkg: '@fontsource/barlow', file: 'barlow', weights: [400, 500, 600, 700] },
+  { family: 'Barlow Condensed', pkg: '@fontsource/barlow-condensed', file: 'barlow-condensed', weights: [500, 600, 700] },
+  { family: 'Doto', pkg: '@fontsource-variable/doto', file: 'doto', variable: 'full' },
 ];
 const ranges = {
   'latin-ext': 'U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF',
@@ -65,9 +67,13 @@ let fontCss = '/* Bundled fonts (SIL Open Font License) */\n';
 for (const f of fonts) {
   const pkgDir = dirname(require.resolve(`${f.pkg}/package.json`));
   for (const [subset, range] of Object.entries(ranges)) {
-    const name = `${f.file}-${subset}-wght-normal.woff2`;
-    copyFileSync(join(pkgDir, 'files', name), join(fontsDir, name));
-    fontCss += `@font-face{font-family:'${f.family}';font-style:normal;font-display:swap;font-weight:100 900;src:url(fonts/${name}) format('woff2-variations'),url(fonts/${name}) format('woff2');unicode-range:${range}}\n`;
+    const faces = f.variable
+      ? [{ name: `${f.file}-${subset}-${f.variable}-normal.woff2`, weight: '100 900' }]
+      : f.weights.map((w) => ({ name: `${f.file}-${subset}-${w}-normal.woff2`, weight: String(w) }));
+    for (const face of faces) {
+      copyFileSync(join(pkgDir, 'files', face.name), join(fontsDir, face.name));
+      fontCss += `@font-face{font-family:'${f.family}';font-style:normal;font-display:swap;font-weight:${face.weight};src:url(fonts/${face.name}) format('woff2');unicode-range:${range}}\n`;
+    }
   }
 }
 writeFileSync(join(assets, 'fonts.css'), fontCss);

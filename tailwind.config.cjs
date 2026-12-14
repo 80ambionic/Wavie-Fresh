@@ -5,8 +5,8 @@ module.exports = {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['Inter', 'system-ui', 'sans-serif'],
-        mono: ['JetBrains Mono', 'monospace'],
+        sans: ['Barlow', 'system-ui', 'sans-serif'],
+        mono: ['"Barlow Condensed"', 'system-ui', 'sans-serif'],
       },
       colors: {
         obsidian: {
