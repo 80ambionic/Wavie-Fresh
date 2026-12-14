@@ -1,8 +1,10 @@
-name: Build Desktop Apps (macOS + Windows)
+name: Build Apps (macOS, Windows, iPhone)
 
-# Builds Wavie Fresh as a native desktop app with Tauri v2.
-#  - Every push to main / manual run: builds installers and attaches them to the run as downloadable artifacts.
-#  - Pushing a tag like v2.5.0: also creates a draft GitHub Release with the installers attached.
+# Builds Wavie Fresh with Tauri v2.
+#  - Every push to main / manual run: builds the Mac app (one universal app for Intel and Apple
+#    Silicon), the Windows installer and app, and an unsigned iPhone app (.ipa), and attaches them
+#    to the run as downloadable artifacts.
+#  - Pushing a tag like v2.6.0: also creates a draft GitHub Release with the desktop installers.
 on:
   push:
     branches: [main]
@@ -18,16 +20,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: macOS (Apple Silicon)
+          - name: macOS (Universal)
             platform: macos-latest
-            args: --target aarch64-apple-darwin
-            rust_targets: aarch64-apple-darwin
-            artifact: Wavie-Fresh-macOS-AppleSilicon
-          - name: macOS (Intel)
-            platform: macos-latest
-            args: --target x86_64-apple-darwin
-            rust_targets: x86_64-apple-darwin
-            artifact: Wavie-Fresh-macOS-Intel
+            args: --target universal-apple-darwin
+            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
+            artifact: Wavie-Fresh-macOS-Universal
           - name: Windows
             platform: windows-latest
             args: ''
@@ -117,12 +114,72 @@ jobs:
             spctl -a -vv "$app" 2>&1 || true
           done
 
+      # A .app is a folder with symlinks and executable bits; a tarball keeps them intact.
+      - name: Pack the Mac app
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          cd src-tauri/target/universal-apple-darwin/release/bundle/macos
+          tar -czf "$GITHUB_WORKSPACE/Wavie-Fresh-macOS-Universal.app.tar.gz" "Wavie Fresh.app"
+
       - name: Upload installers as workflow artifacts
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
           if-no-files-found: error
           path: |
+            Wavie-Fresh-macOS-Universal.app.tar.gz
             src-tauri/target/**/release/bundle/dmg/*.dmg
             src-tauri/target/**/release/bundle/nsis/*.exe
             src-tauri/target/**/release/bundle/msi/*.msi
+            src-tauri/target/release/wavie-fresh.exe
+
+  # Unsigned iPhone build. Install it with your own Apple ID (Xcode, Sideloadly or AltStore sign it
+  # for your phone). For a signed build, add the Apple signing secrets and drop --no-sign.
+  ios:
+    name: iPhone (unsigned)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install npm dependencies
+        run: npm install
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Create the Xcode project
+        run: npx tauri ios init --ci
+
+      - name: Use the full-bleed iPhone icon
+        run: cp src-tauri/icons/ios/*.png src-tauri/gen/apple/Assets.xcassets/AppIcon.appiconset/
+
+      - name: Build the iPhone app
+        run: npx tauri ios build --ci --no-sign --target aarch64
+
+      - name: Collect the .ipa
+        shell: bash
+        run: |
+          ipa=$(find src-tauri/gen/apple/build -name '*.ipa' | head -n 1)
+          test -n "$ipa" || { echo "::error::No .ipa was produced"; find src-tauri/gen/apple/build -maxdepth 3; exit 1; }
+          cp "$ipa" "Wavie-Fresh-iPhone-unsigned.ipa"
+          unzip -l "Wavie-Fresh-iPhone-unsigned.ipa" | tail -n 3
+
+      - name: Upload the iPhone app
+        uses: actions/upload-artifact@v4
+        with:
+          name: Wavie-Fresh-iPhone
+          if-no-files-found: error
+          path: Wavie-Fresh-iPhone-unsigned.ipa

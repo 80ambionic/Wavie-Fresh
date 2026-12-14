@@ -527,3 +527,6 @@ kbd.hw-cap {
 input[type="search"].hw-field { -webkit-appearance: none; appearance: none; }
 input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
 .hw-lcd select.hw-field { background-repeat: no-repeat; }
+
+/* iPhone: no folder scan, no DAW to drag into, no desktop cloud folders */
+.is-ios [data-desktop-only] { display: none !important; }

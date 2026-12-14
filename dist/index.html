@@ -123,7 +123,7 @@
           <span class="led" style="--led-on:#4ade80"></span>
           <span>Folders</span>
         </button>
-        <button id="scanFolderBtn" title="Add every audio file in a folder and its subfolders" class="hw-key hw-key--sm hw-key--cream">
+        <button id="scanFolderBtn" data-desktop-only title="Add every audio file in a folder and its subfolders" class="hw-key hw-key--sm hw-key--cream">
           <i data-lucide="folder-search"></i>
           <span>Scan folder</span>
         </button>
@@ -307,7 +307,7 @@
 
         <!-- Drag out / export -->
         <div class="xl:col-span-2 flex xl:flex-col gap-2.5 justify-center">
-          <div id="dawDragHandle" draggable="true" title="Drag into Ableton, FL Studio, Logic or a folder" class="hw-key hw-key--cream flex-1 xl:flex-none justify-start cursor-grab active:cursor-grabbing select-none !py-2">
+          <div id="dawDragHandle" draggable="true" data-desktop-only title="Drag into Ableton, FL Studio, Logic or a folder" class="hw-key hw-key--cream flex-1 xl:flex-none justify-start cursor-grab active:cursor-grabbing select-none !py-2">
             <i data-lucide="grip-vertical"></i>
             <span class="text-left"><span class="block">Drag to DAW</span><span class="hw-key__sub">WAV file</span></span>
           </div>
@@ -348,13 +348,13 @@
           <button data-dest="Local Storage" class="export-dest-btn hw-key hw-key--block">
             <i data-lucide="hard-drive"></i><span>Local Storage</span>
           </button>
-          <button data-dest="Dropbox" class="export-dest-btn hw-key hw-key--block">
+          <button data-desktop-only data-dest="Dropbox" class="export-dest-btn hw-key hw-key--block">
             <i data-lucide="box"></i><span>Dropbox</span>
           </button>
-          <button data-dest="iCloud Drive" class="export-dest-btn hw-key hw-key--block">
+          <button data-desktop-only data-dest="iCloud Drive" class="export-dest-btn hw-key hw-key--block">
             <i data-lucide="cloud"></i><span>iCloud Drive</span>
           </button>
-          <button data-dest="Google Drive" class="export-dest-btn hw-key hw-key--block">
+          <button data-desktop-only data-dest="Google Drive" class="export-dest-btn hw-key hw-key--block">
             <i data-lucide="folder-sync"></i><span>Google Drive</span>
           </button>
         </div>
@@ -404,6 +404,10 @@
 
     const IS_TAURI = Boolean(window.__TAURI__);
     const isChromeExtension = Boolean(typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.id);
+    // iPhone / iPad (iPadOS reports itself as a Mac with touch)
+    const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    // Where iPhone exports land, as the Files app names it
+    const IOS_FILES_PLACE = 'the Files app (On My iPhone › Wavie Fresh)';
     let sqliteDb = null;
     let idbHandle = null;
     let pendingTauriUpdate = null;
@@ -411,7 +415,15 @@
     function updateRuntimeIndicator() {
       const badge = document.getElementById('runtimeBadge');
       const label = document.getElementById('runtimeLabel');
-      if (IS_TAURI) {
+      if (IS_IOS) {
+        document.body.classList.add('is-ios');
+        const local = document.querySelector('.export-dest-btn[data-dest="Local Storage"]');
+        if (local) local.classList.add('col-span-2');
+      }
+      if (IS_TAURI && IS_IOS) {
+        badge.dataset.runtime = 'desktop';
+        label.textContent = 'iPhone app';
+      } else if (IS_TAURI) {
         badge.dataset.runtime = 'desktop';
         label.textContent = 'Desktop app';
       } else if (isChromeExtension) {
@@ -1668,6 +1680,9 @@
 
     // Where a desktop export goes: a chosen folder, or "<service folder>/Wavie Fresh". null = cancelled.
     async function exportRoot(destination) {
+      if (IS_IOS && !CLOUD_SERVICES.includes(destination)) {
+        return await window.__TAURI__.path.documentDir();
+      }
       if (!CLOUD_SERVICES.includes(destination)) {
         return await window.__TAURI__.dialog.open({ directory: true, multiple: false, title: 'Choose a folder for the WAV pack' });
       }
@@ -1813,7 +1828,7 @@
       await persistSyncLogToSqlite(destination, done, rule, status);
       renderHistoryLog();
 
-      const where = desktop ? root : 'a zip download';
+      const where = !desktop ? 'a zip download' : IS_IOS ? IOS_FILES_PLACE : root;
       const plural = (n) => `${n} WAV${n === 1 ? '' : 's'}`;
       if (status === 'EXPORTED') showToast(`Exported ${plural(done)} to ${where}`, 'emerald');
       else if (status === 'PARTIAL') showToast(`Exported ${done} of ${selectedArray.length} WAVs to ${where}. ${failures.length} failed: ${failures[0]}`, 'amber');
@@ -2595,7 +2610,12 @@
       if (!active) return;
       try {
         const { bytes, name } = await exportPayload(active);
-        if (IS_TAURI && window.__TAURI__?.dialog?.save && window.__TAURI__?.fs) {
+        if (IS_TAURI && IS_IOS && window.__TAURI__?.fs && window.__TAURI__?.path) {
+          const dir = await window.__TAURI__.path.documentDir();
+          const target = await uniqueTarget(dir, safeName(name), new Set());
+          await window.__TAURI__.fs.writeFile(target, bytes);
+          showToast(`Saved ${fileNameOf(target)} to ${IOS_FILES_PLACE}`, 'emerald');
+        } else if (IS_TAURI && window.__TAURI__?.dialog?.save && window.__TAURI__?.fs) {
           const target = await window.__TAURI__.dialog.save({
             title: 'Export WAV',
             defaultPath: name,

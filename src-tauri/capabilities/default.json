@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permissions for the Wavie Fresh main window",
+  "description": "Permissions for the Wavie Fresh main window (every platform)",
   "windows": [
     "main"
   ],
@@ -10,7 +10,6 @@
     "dialog:default",
     "dialog:allow-open",
     "dialog:allow-save",
-    "drag:default",
     "process:default",
     "sql:default",
     "sql:allow-execute",

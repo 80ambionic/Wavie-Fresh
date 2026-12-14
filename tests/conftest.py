@@ -141,8 +141,16 @@ class App:
         self.page.wait_for_function("document.getElementById('syncProgressBox').classList.contains('hidden')", timeout=20000)
 
 
-def open_app(browser, desktop):
-    page = browser.new_page(viewport={"width": 1400, "height": 900}, accept_downloads=True)
+IPHONE_UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 "
+             "(KHTML, like Gecko) Mobile/15E148")
+
+
+def open_app(browser, desktop, iphone=False):
+    if iphone:
+        page = browser.new_page(viewport={"width": 390, "height": 844}, user_agent=IPHONE_UA,
+                                is_mobile=True, has_touch=True)
+    else:
+        page = browser.new_page(viewport={"width": 1400, "height": 900}, accept_downloads=True)
     if desktop:
         page.add_init_script(FAKE_TAURI)
     page.goto(INDEX)
@@ -162,5 +170,13 @@ def web(browser):
 @pytest.fixture
 def desktop(browser):
     app = open_app(browser, desktop=True)
+    yield app
+    app.page.close()
+
+
+@pytest.fixture
+def iphone(browser):
+    """The iPhone app: the Tauri shell inside an iPhone-sized WebKit view."""
+    app = open_app(browser, desktop=True, iphone=True)
     yield app
     app.page.close()

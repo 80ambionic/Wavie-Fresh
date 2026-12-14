@@ -18,6 +18,7 @@ from PIL import Image, ImageFilter
 
 HERE = pathlib.Path(__file__).resolve().parent
 S = 1024
+WAVE = '#f3b23e'  # amber, the same as the LCD readouts
 
 
 def rounded(ctx, x, y, w, h, r):
@@ -142,7 +143,7 @@ def draw(full_bleed):
     c.save()
     rounded(c, gx, gy, gw, gh, sl(24))
     c.clip()
-    c.set_source_rgba(243 / 255, 178 / 255, 62 / 255, 0.07)
+    c.set_source_rgba(*hexrgb(WAVE, 0.08))
     c.set_line_width(max(1.0, sl(2)))
     for i in range(1, 8):
         x = gx + gw * i / 8
@@ -170,7 +171,7 @@ def draw(full_bleed):
         x = gx + pad + i * step + (step - bar) / 2
         hh = h * (gh - sl(70))
         rounded(c, x, cy - hh / 2, bar, hh, bar / 2)
-        c.set_source_rgba(*hexrgb('#f3b23e'))
+        c.set_source_rgba(*hexrgb(WAVE))
         c.fill()
     wave_img = surface_to_image(wave)
     glow = wave_img.filter(ImageFilter.GaussianBlur(sl(14)))
