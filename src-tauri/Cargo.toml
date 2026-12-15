@@ -1,6 +1,6 @@
 [package]
 name = "wavie-fresh"
-version = "2.5.0"
+version = "2.6.0"
 description = "Wavie Fresh — Graphical WAV Sample Browser & Organizer"
 authors = ["Wavie Fresh"]
 edition = "2021"
@@ -15,12 +15,15 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
-tauri-plugin-drag = "2"
 tauri-plugin-fs = "2"
 tauri-plugin-process = "2"
 tauri-plugin-sql = { version = "2", features = ["sqlite"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+# Dragging a file out to a DAW only exists on desktop.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-drag = "2"
 
 [profile.release]
 codegen-units = 1

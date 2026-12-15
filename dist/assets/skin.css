@@ -1,0 +1,532 @@
+/* Wavie Fresh hardware skin: a putty powder-coated sampler case, rubber keys with LEDs,
+   recessed backlit LCD windows and horizontal faders. Layout comes from Tailwind utilities;
+   colour, material and type come from here. */
+
+:root {
+  --case: #c4beb0;
+  --case-hi: #dbd6ca;
+  --case-lo: #a59f91;
+  --case-edge: #857f72;
+  --ink: #2e2c28;
+  --ink-soft: #5c584f;
+  --frame: #34322e;
+  --frame-hi: #4a4741;
+  --glass: #0c1513;
+  --glass-2: #13221e;
+  --readout: #f3b23e;
+  --readout-dim: rgba(243, 178, 62, 0.62);
+  --readout-faint: rgba(243, 178, 62, 0.16);
+  --signal: #d7372b;
+  --rubber: #57544e;
+  --rubber-hi: #6c6962;
+  --rubber-ink: #ece7db;
+  --cream: #e7e2d5;
+  --grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.11 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+}
+
+html { background: var(--case); }
+
+body.hw-case {
+  color: var(--ink);
+  font-family: 'Barlow', system-ui, sans-serif;
+  background:
+    var(--grain),
+    linear-gradient(180deg, var(--case-hi) 0%, var(--case) 18%, var(--case) 82%, var(--case-lo) 100%);
+  background-color: var(--case);
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  -webkit-tap-highlight-color: transparent;
+}
+
+::selection { background: var(--readout); color: var(--ink); }
+
+/* Scrollbars that sit in the case and in LCD windows */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(46, 44, 40, 0.28); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+.hw-lcd ::-webkit-scrollbar-thumb, .hw-lcd::-webkit-scrollbar-thumb { background: rgba(243, 178, 62, 0.28); background-clip: padding-box; }
+
+/* Keyboard focus that shows on putty and on glass */
+:focus { outline: none; }
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(243, 178, 62, 0.9);
+}
+
+/* ---------- Case structure ---------- */
+.hw-seam-b { border-bottom: 1px solid rgba(46, 44, 40, 0.28); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.45); }
+.hw-seam-t { border-top: 1px solid rgba(46, 44, 40, 0.28); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45); }
+.hw-seam-l { border-left: 1px solid rgba(46, 44, 40, 0.28); box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.45); }
+.hw-seam-r { border-right: 1px solid rgba(46, 44, 40, 0.28); box-shadow: 1px 0 0 rgba(255, 255, 255, 0.45); }
+
+/* Silkscreen printed on the case */
+.hw-silk {
+  font-family: 'Barlow Condensed', 'Barlow', sans-serif;
+  font-weight: 600;
+  font-size: 11px;
+  line-height: 1.2;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+.hw-silk--light { color: rgba(236, 231, 219, 0.62); }
+
+/* Brand nameplate: a dark badge screwed onto the case */
+.hw-nameplate {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.3rem 0.7rem 0.32rem;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #45423c, #2d2b27);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 0 rgba(255, 255, 255, 0.5), 0 2px 3px rgba(0, 0, 0, 0.25);
+  color: var(--cream);
+}
+.hw-nameplate__name {
+  font-family: 'Barlow', sans-serif;
+  font-weight: 700;
+  font-size: 19px;
+  letter-spacing: 0.01em;
+  line-height: 1;
+}
+.hw-nameplate__model {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--readout);
+}
+
+/* Decorative screw heads */
+.hw-screw {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background:
+    linear-gradient(135deg, transparent 44%, rgba(46, 44, 40, 0.65) 45%, rgba(46, 44, 40, 0.65) 55%, transparent 56%),
+    radial-gradient(circle at 35% 30%, #e9e5dc, #a39d90 70%, #7d776b);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25), 0 1px 0 rgba(255, 255, 255, 0.55);
+  pointer-events: none;
+}
+
+/* ---------- LEDs ---------- */
+.led {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  --led-on: var(--signal);
+  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.25), transparent 55%), color-mix(in srgb, var(--led-on) 22%, #2a2825);
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.5), 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+.led.is-on,
+[aria-pressed="true"] > .led,
+[aria-pressed="true"] .led {
+  background: radial-gradient(circle at 35% 30%, #fff 0%, var(--led-on) 45%);
+  box-shadow: 0 0 6px 1px color-mix(in srgb, var(--led-on) 75%, transparent), 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+.led--blink.is-on { animation: led-blink 1s steps(2, start) infinite; }
+@keyframes led-blink { to { opacity: 0.25; } }
+
+/* ---------- Rubber keys ---------- */
+.hw-key {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 34px;
+  padding: 0.35rem 0.8rem;
+  border-radius: 7px;
+  border: 0;
+  font-family: 'Barlow', sans-serif;
+  font-weight: 600;
+  font-size: 13px;
+  line-height: 1.1;
+  color: var(--rubber-ink);
+  background: linear-gradient(180deg, var(--rubber-hi), var(--rubber) 60%, #4d4a45);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.18),
+    0 2px 0 #3a3834,
+    0 3px 5px rgba(0, 0, 0, 0.28);
+  cursor: pointer;
+  user-select: none;
+  transition: transform 60ms ease, box-shadow 60ms ease, filter 120ms ease;
+  white-space: nowrap;
+}
+.hw-key:hover { filter: brightness(1.07); }
+.hw-key:active,
+.hw-key[aria-pressed="true"] {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.35),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06),
+    0 0 0 #3a3834,
+    0 1px 1px rgba(0, 0, 0, 0.25);
+}
+.hw-key svg { width: 15px; height: 15px; stroke-width: 2.2; flex-shrink: 0; }
+.hw-key--cream {
+  color: var(--ink);
+  background: linear-gradient(180deg, #f1ede3, var(--cream) 60%, #d6d0c2);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.08),
+    0 2px 0 #a8a293,
+    0 3px 5px rgba(0, 0, 0, 0.22);
+}
+.hw-key--cream:active,
+.hw-key--cream[aria-pressed="true"] {
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.22), 0 0 0 #a8a293, 0 1px 1px rgba(0, 0, 0, 0.2);
+}
+.hw-key--sm { min-height: 28px; padding: 0.25rem 0.6rem; font-size: 12px; border-radius: 6px; }
+.hw-key--icon { min-width: 30px; min-height: 28px; padding: 0.25rem; }
+.hw-key--block { width: 100%; justify-content: flex-start; }
+.hw-key__sub {
+  display: block;
+  font-family: 'Barlow Condensed', sans-serif;
+  font-weight: 500;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  opacity: 0.7;
+}
+
+/* Category keys: a rubber key with its LED and count */
+.hw-catkey { min-height: 32px; padding: 0.3rem 0.7rem 0.3rem 0.6rem; }
+.hw-catkey__count {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-weight: 600;
+  font-size: 12px;
+  opacity: 0.6;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Small text buttons printed on the case (Reset, Clear) */
+.hw-textbtn {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: var(--ink-soft);
+  text-decoration: underline;
+  text-decoration-color: rgba(46, 44, 40, 0.35);
+  text-underline-offset: 3px;
+  background: none;
+  border: 0;
+  padding: 0.15rem 0.25rem;
+  cursor: pointer;
+}
+.hw-textbtn:hover { color: var(--ink); }
+.hw-lcd .hw-textbtn, .hw-bezel .hw-textbtn { color: var(--readout-dim); text-decoration-color: var(--readout-faint); }
+.hw-lcd .hw-textbtn:hover { color: var(--readout); }
+
+/* ---------- Bezel and LCD glass ---------- */
+.hw-bezel {
+  position: relative;
+  border-radius: 12px;
+  padding: 8px;
+  background: linear-gradient(180deg, var(--frame-hi), var(--frame) 30%, #2a2825);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 0 0 1px rgba(0, 0, 0, 0.35),
+    0 1px 0 1px rgba(255, 255, 255, 0.4),
+    0 6px 14px -6px rgba(0, 0, 0, 0.45);
+}
+
+.hw-lcd {
+  position: relative;
+  color: var(--readout);
+  background:
+    radial-gradient(120% 90% at 50% 40%, var(--glass-2), var(--glass) 70%);
+  border-radius: 5px;
+  box-shadow:
+    inset 0 2px 8px rgba(0, 0, 0, 0.75),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.7),
+    0 1px 0 rgba(255, 255, 255, 0.35);
+}
+/* LCD pixel grid and the glass sheen, drawn over whatever the window shows */
+.hw-glass::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    linear-gradient(155deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0.015) 32%, transparent 33%),
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.16) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.1) 0 1px, transparent 1px 3px);
+}
+.hw-bezel > .hw-lcd { box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.85), inset 0 0 0 1px rgba(0, 0, 0, 0.8); }
+
+.lcd-glow { text-shadow: 0 0 7px rgba(243, 178, 62, 0.38); }
+.lcd-dots {
+  font-family: 'Doto', 'Barlow Condensed', monospace;
+  font-weight: 800;
+  font-variation-settings: 'ROND' 100;
+  letter-spacing: 0.02em;
+}
+.lcd-dim { color: var(--readout-dim); }
+.lcd-label {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-weight: 600;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--readout-dim);
+}
+.tnum { font-variant-numeric: tabular-nums; }
+
+/* Fields that live in LCD windows: search, filters, metadata */
+.hw-field {
+  appearance: none;
+  -webkit-appearance: none;
+  font-family: 'Barlow', sans-serif;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--readout);
+  background: linear-gradient(180deg, #0a1210, var(--glass-2));
+  border: 0;
+  border-radius: 5px;
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.75), inset 0 0 0 1px rgba(0, 0, 0, 0.7), 0 1px 0 rgba(255, 255, 255, 0.45);
+  padding: 0.4rem 0.6rem;
+  min-height: 32px;
+  text-shadow: 0 0 6px rgba(243, 178, 62, 0.3);
+  font-variant-numeric: tabular-nums;
+}
+.hw-field::placeholder { color: rgba(243, 178, 62, 0.4); text-shadow: none; }
+.hw-field:focus-visible { box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.75), 0 0 0 2px var(--readout); outline: none; }
+select.hw-field {
+  padding-right: 1.6rem;
+  cursor: pointer;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--readout-dim) 50%),
+    linear-gradient(135deg, var(--readout-dim) 50%, transparent 50%),
+    linear-gradient(180deg, #0a1210, var(--glass-2));
+  background-position: calc(100% - 13px) 55%, calc(100% - 8px) 55%, 0 0;
+  background-size: 5px 5px, 5px 5px, 100% 100%;
+  background-repeat: no-repeat;
+}
+select.hw-field option { background: var(--glass); color: var(--readout); }
+.hw-field--sm { font-size: 12px; min-height: 26px; padding: 0.2rem 0.45rem; }
+.hw-field--bpm { width: 4.4ch; padding-left: 0.2rem; padding-right: 0.2rem; text-align: center; box-sizing: content-box; }
+input[type="number"].hw-field::-webkit-inner-spin-button,
+input[type="number"].hw-field::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+input[type="number"].hw-field { -moz-appearance: textfield; }
+.hw-lcd .hw-field { box-shadow: inset 0 0 0 1px var(--readout-faint); background: transparent; }
+.hw-lcd select.hw-field {
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--readout-dim) 50%),
+    linear-gradient(135deg, var(--readout-dim) 50%, transparent 50%);
+  background-size: 5px 5px, 5px 5px;
+  background-position: calc(100% - 12px) 55%, calc(100% - 7px) 55%;
+}
+
+/* ---------- Faders ---------- */
+input[type="range"].hw-fader {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 30px;
+  background: transparent;
+  cursor: pointer;
+}
+input[type="range"].hw-fader::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: #1d1c1a;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.8), 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+input[type="range"].hw-fader::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: #1d1c1a;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.8), 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+input[type="range"].hw-fader::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 28px;
+  margin-top: -11px;
+  border-radius: 3px;
+  background:
+    linear-gradient(90deg, transparent 6px, #1d1c1a 6px, #1d1c1a 10px, transparent 10px) center / 100% 2px no-repeat,
+    linear-gradient(180deg, #8d8980, #5f5c56 48%, #4b4843 52%, #6e6b64);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 2px 3px rgba(0, 0, 0, 0.45);
+}
+input[type="range"].hw-fader::-moz-range-thumb {
+  width: 16px;
+  height: 28px;
+  border: 0;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #8d8980, #5f5c56 48%, #4b4843 52%, #6e6b64);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 2px 3px rgba(0, 0, 0, 0.45);
+}
+.hw-fader-scale {
+  height: 5px;
+  margin: -3px 8px 0;
+  background: repeating-linear-gradient(90deg, rgba(46, 44, 40, 0.5) 0 1px, transparent 1px calc((100% - 1px) / 12));
+  background-size: 100% 100%;
+  -webkit-mask: linear-gradient(#000, #000);
+}
+.hw-readout-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 4.2rem;
+  padding: 0.12rem 0.45rem;
+  border-radius: 4px;
+  background: var(--glass);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.8), 0 1px 0 rgba(255, 255, 255, 0.45);
+  color: var(--readout);
+  font-family: 'Barlow Condensed', sans-serif;
+  font-weight: 700;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 6px rgba(243, 178, 62, 0.35);
+}
+
+/* ---------- Pad (play) ---------- */
+.hw-pad {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #2f2d29;
+  background:
+    radial-gradient(90% 80% at 40% 30%, rgba(255, 255, 255, 0.22), transparent 60%),
+    linear-gradient(180deg, #9a958c, #827d74);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.18),
+    0 0 0 3px #3b3935,
+    0 0 0 4px rgba(255, 255, 255, 0.4),
+    0 4px 8px rgba(0, 0, 0, 0.3);
+  cursor: pointer;
+  transition: transform 50ms ease, box-shadow 50ms ease;
+}
+.hw-pad:active { transform: scale(0.97); box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.3), 0 0 0 3px #3b3935, 0 0 0 4px rgba(255, 255, 255, 0.4); }
+.hw-pad svg { width: 26px; height: 26px; fill: currentColor; stroke-width: 1.5; }
+.hw-pad .led { position: absolute; top: 7px; right: 7px; }
+
+/* ---------- Lists inside LCD windows ---------- */
+.lcd-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  width: 100%;
+  padding: 0.38rem 0.55rem;
+  border-radius: 3px;
+  color: var(--readout);
+  text-align: left;
+  cursor: pointer;
+}
+.lcd-row:hover { background: rgba(243, 178, 62, 0.08); }
+.lcd-row.is-active { background: var(--readout); color: #1a1408; text-shadow: none; }
+.lcd-row.is-active .lcd-dim, .lcd-row.is-active .lcd-label { color: rgba(26, 20, 8, 0.7); }
+.lcd-row__name { font-weight: 600; font-size: 13px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lcd-row__meta { font-family: 'Barlow Condensed', sans-serif; font-weight: 500; font-size: 12px; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
+.lcd-pixel { width: 8px; height: 8px; border-radius: 1px; flex-shrink: 0; box-shadow: 0 0 5px currentColor; }
+.lcd-iconbtn {
+  display: inline-flex;
+  padding: 0.25rem;
+  border-radius: 3px;
+  background: none;
+  border: 0;
+  color: inherit;
+  opacity: 0.7;
+  cursor: pointer;
+}
+.lcd-iconbtn:hover { opacity: 1; background: rgba(243, 178, 62, 0.14); }
+.lcd-row.is-active .lcd-iconbtn:hover { background: rgba(26, 20, 8, 0.12); }
+.lcd-iconbtn svg { width: 14px; height: 14px; }
+.lcd-empty { font-size: 13px; line-height: 1.45; color: var(--readout-dim); text-align: center; padding: 1.25rem 1rem; }
+.lcd-folder { font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 12px; letter-spacing: 0.03em; color: var(--readout-dim); padding: 0.45rem 0.55rem 0.15rem; display: flex; justify-content: space-between; gap: 0.5rem; }
+.lcd-folder.is-current { color: var(--readout); }
+
+/* Export log printed on the case */
+.hw-logrow {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.4rem 0.2rem;
+  border-bottom: 1px dashed rgba(46, 44, 40, 0.22);
+  font-size: 12px;
+}
+.hw-logrow:last-child { border-bottom: 0; }
+.hw-logrow__dest { font-weight: 700; color: var(--ink); }
+.hw-logrow__meta { font-family: 'Barlow Condensed', sans-serif; font-weight: 500; font-size: 12px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.hw-logrow__status { font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-soft); text-align: right; }
+
+/* Map tooltip: a pop-up readout on the glass */
+.hw-tooltip {
+  background: rgba(10, 18, 16, 0.94);
+  border: 1px solid var(--readout-faint);
+  border-radius: 4px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  color: var(--readout);
+}
+
+/* Toasts: a message strip with a status LED */
+.hw-toast {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  max-width: min(420px, calc(100vw - 2rem));
+  padding: 0.6rem 0.85rem;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--rubber-ink);
+  background: linear-gradient(180deg, #3f3c37, #2c2a26);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 10px 24px rgba(0, 0, 0, 0.35);
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+
+/* Status chip in the header: LED + where the app is running */
+.hw-status { display: inline-flex; align-items: center; gap: 0.4rem; }
+.hw-status[data-runtime="desktop"] .led { --led-on: #4ade80; }
+.hw-status[data-runtime="chrome"] .led { --led-on: #c084fc; }
+.hw-status[data-runtime="web"] .led { --led-on: #f3b23e; }
+
+/* Category keys row scrolls sideways on phones instead of wrapping into many rows */
+.hw-scroll-x { overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.hw-scroll-x::-webkit-scrollbar { display: none; }
+
+kbd.hw-cap {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.05rem 0.4rem;
+  border-radius: 4px;
+  font-family: 'Barlow Condensed', sans-serif;
+  font-weight: 600;
+  font-size: 11px;
+  color: var(--ink);
+  background: linear-gradient(180deg, #f1ede3, #d9d3c5);
+  box-shadow: 0 1px 0 #a8a293, inset 0 1px 0 #fff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .led--blink.is-on { animation: none; }
+  .hw-key, .hw-pad { transition: none; }
+}
+
+input[type="search"].hw-field { -webkit-appearance: none; appearance: none; }
+input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
+.hw-lcd select.hw-field { background-repeat: no-repeat; }
+
+/* iPhone: no folder scan, no DAW to drag into, no desktop cloud folders */
+.is-ios [data-desktop-only] { display: none !important; }
